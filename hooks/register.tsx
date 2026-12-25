@@ -5,6 +5,7 @@ import type { Look } from '../types'
 import { FIRST, NORMAL, NO_MARKS, START, add, forget, keepFound, lookForThemes, pick, restore, set, shared, toggleFavorite, toggleHidden, togglePair } from './actions'
 import { COLLECTION } from './collection'
 import { ADD, preview } from './preview'
+import { drawnAs, freeScroll, ready } from './scroll'
 
 // The same values as in actions.ts: the engine wants them declared in each file that reads them.
 const choice = atom({ plugin: 'swatchbook', key: 'choice' } as const, START, { shape: 'choice-1' })
@@ -56,10 +57,10 @@ const iconSvg = (name: IconName, width: number, height: number, color = MID) =>
 
 // What is in the add field. The engine tells it on every change, and a button needs it at once.
 let typed = ''
-// Where the pane was last drawn.
-let isOnDesktop = false
 
 export const register: Register = on => {
+  freeScroll(on, PANE)
+
   on('session.start', async ($, e, next) => {
     await restore($)
     const about = { description: 'Pick a color theme, or add your own', immediate: true } as const
@@ -77,20 +78,14 @@ export const register: Register = on => {
     await $.ui.open({ id: PANE, title: 'Themes' })
     const c = await read($, choice)
     // Best effort: the theme in use may be far down the list.
-    if (!c.isPaired && c.one !== NORMAL) await $.ui.scroll({ to: { key: `use:${c.one}` }, in: PANE, block: 'center' }).catch(() => undefined)
+    if (!c.isPaired && c.one !== NORMAL) await $.ui.scroll({ to: { key: drawnAs(`use:${c.one}`) }, in: PANE, block: 'center' }).catch(() => undefined)
     return {}
   })
-
-  // The engine remembers the control last pressed. Whenever the pane itself takes focus, the desktop app asks for
-  // that control and scrolls back to it, however far away it is. So on the desktop nothing is remembered: the
-  // app's own focus still moves as usual. In a terminal the engine's memory is the focus, so it stays.
-  on('ui.focus', { requestId: PANE }, ($, e, next) => (isOnDesktop && e.element !== undefined ? {} : next(e)))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Input, Text } = $.ui.resolve(e)
     const Svg = e.surface === 'terminal' ? null : $.ui.resolve(e).Svg
     const isDesktop = e.surface === 'desktop'
-    isOnDesktop = isDesktop
     const NONE = isDesktop ? 0.0001 : 0
     const c = await read($, choice)
     const own = await read($, mine)
@@ -278,7 +273,7 @@ export const register: Register = on => {
       </Box>
     )
 
-    return (
+    return ready(
       <Box flexDirection="column" gap="lg">
         <Box flexDirection="column" gap="sm">
           <Box flexDirection="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap="xs">
@@ -313,7 +308,8 @@ export const register: Register = on => {
           </Box>
         )}
         {!isDesktop && <Text dimColor size="footnote">Themes show in the Claude desktop app.</Text>}
-      </Box>
+      </Box>,
+      e.surface, Box,
     )
   })
 }
