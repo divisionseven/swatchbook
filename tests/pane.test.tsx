@@ -180,3 +180,27 @@ test('a new session paints the saved choice, and ignores damaged data', async ($
   expect(await ui.find({ type: 'Text', text: /^Yours/ })).toBeUndefined()
   expect((await ui.findAll({ key: 'use:nord' })).length).toBe(1)
 })
+
+test('follows a theme picked in another session', async ($, on) => {
+  const s = app(on, { choice: { one: 'gruvbox-light', light: 'gruvbox-light', dark: 'nord', isPaired: false } })
+  const now = () => s.themes.length
+  await $.session.start(start)
+  expect(now()).toBe(1)
+  // Nothing new: nothing is painted again.
+  await $.command.run(open)
+  expect(now()).toBe(1)
+  s.saved.choice = { one: 'blackout', light: 'gruvbox-light', dark: 'blackout', isPaired: false }
+  s.saved.marks = { favorites: ['nord'], hidden: [] }
+  await $.command.run(open)
+  expect(now()).toBe(2)
+  expect(JSON.stringify(s.themes[1]) === JSON.stringify(s.themes[0])).toBe(false)
+  s.saved.choice = { one: 'normal', light: 'gruvbox-light', dark: 'blackout', isPaired: false }
+  await $.command.run(open)
+  expect([now(), s.themes[2]]).toEqual([3, null])
+  // A pick here still wins, and the star from the other session is kept.
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'use:dracula' })
+  await $.command.run(open)
+  expect([(s.saved as Saved).choice?.one, now(), (s.saved as Saved).marks?.favorites]).toEqual(['dracula', 4, ['nord']])
+  await ui.unmount()
+})

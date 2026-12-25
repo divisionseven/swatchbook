@@ -36,8 +36,8 @@ async function paint($: EngineInterface, c: Choice, own: Look[]) {
 }
 
 /** What was saved, with any theme that has gone since put back to the default. */
-export async function restore($: EngineInterface) {
-  const [saved, stored] = [await $.store.get('choice'), await $.store.get('mine')]
+async function kept($: EngineInterface) {
+  const [stored, saved, starred] = [await $.store.get('mine'), await $.store.get('choice'), await $.store.get('marks')]
   const own = (Array.isArray(stored) ? stored : []).map(l => lookFrom(l)).filter((l): l is Look => l !== undefined && l.id !== '')
   const s = (typeof saved === 'object' && saved !== null ? saved : {}) as Partial<Record<keyof Choice, unknown>>
   const known = (id: unknown, mode?: Mode) => {
@@ -45,9 +45,14 @@ export async function restore($: EngineInterface) {
     return l && (!mode || l.mode === mode) ? l.id : undefined
   }
   const c: Choice = { one: known(s.one) ?? NORMAL, light: known(s.light, 'light') ?? START.light, dark: known(s.dark, 'dark') ?? START.dark, isPaired: s.isPaired === true }
-  const m = (await $.store.get('marks')) as Partial<Record<keyof Marks, unknown>> | undefined
+  const m = starred as Partial<Record<keyof Marks, unknown>> | undefined
   const ids = (list: unknown) => (Array.isArray(list) ? [...new Set(list.filter((id): id is string => known(id) !== undefined))] : [])
-  await update($, marks, () => ({ favorites: ids(m?.favorites), hidden: ids(m?.hidden).filter(id => !own.some(l => l.id === id)) }))
+  return { own, c, m: { favorites: ids(m?.favorites), hidden: ids(m?.hidden).filter(id => !own.some(l => l.id === id)) } }
+}
+
+export async function restore($: EngineInterface) {
+  const { own, c, m } = await kept($)
+  await update($, marks, () => m)
   await update($, mine, () => own)
   await update($, choice, () => c)
   if (!c.isPaired && c.one === NORMAL) return
@@ -55,6 +60,42 @@ export async function restore($: EngineInterface) {
     await paint($, c, own)
   } catch (e) {
     $.ui.log(say(e))
+  }
+}
+
+// Changes being made in this session, so that `follow` doesn't put back what was there before them.
+let changes = 0
+let changing = 0
+async function change<T>(work: () => Promise<T>) {
+  changes++
+  changing++
+  try {
+    return await work()
+  } finally {
+    changing--
+  }
+}
+
+const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+let isFollowing = false
+/** Takes over what another session saved. The app paints each session by itself, and tells the others nothing. */
+export async function follow($: EngineInterface) {
+  if (isFollowing || changing) return
+  isFollowing = true
+  try {
+    const before = changes
+    const { own, c, m } = await kept($)
+    const [ownNow, now, marksNow] = [await read($, mine), await read($, choice), await read($, marks)]
+    if (changes !== before) return
+    if (!isSame(m, marksNow)) await update($, marks, () => m)
+    if (!isSame(own, ownNow)) await update($, mine, () => own)
+    if (isSame(c, now)) return
+    await update($, choice, () => c)
+    await paint($, c, own)
+  } catch (e) {
+    $.ui.log(say(e))
+  } finally {
+    isFollowing = false
   }
 }
 
@@ -72,21 +113,25 @@ async function use($: EngineInterface, at: string, next: Choice) {
 }
 
 export async function pick($: EngineInterface, id: string) {
-  const c = await read($, choice)
-  const look = find(await read($, mine), id)
-  // The default already follows light and dark by itself, so it ends the pair.
-  if (!look) return use($, id, { ...c, one: NORMAL, isPaired: false })
-  return use($, id, { ...c, one: id, [look.mode]: id })
+  return change(async () => {
+    const c = await read($, choice)
+    const look = find(await read($, mine), id)
+    // The default already follows light and dark by itself, so it ends the pair.
+    if (!look) return use($, id, { ...c, one: NORMAL, isPaired: false })
+    return use($, id, { ...c, one: id, [look.mode]: id })
+  })
 }
 
 /** Goes between one theme and a pair. A pair starts from the theme in use and the one that belongs with it. */
 export async function togglePair($: EngineInterface) {
-  const c = await read($, choice)
-  const own = await read($, mine)
-  if (c.isPaired) return use($, 'pair', { ...c, isPaired: false })
-  const look = find(own, c.one)
-  const other = look?.pair ? find(own, look.pair) : undefined
-  return use($, 'pair', { ...c, ...(look ? { [look.mode]: look.id } : {}), ...(other ? { [other.mode]: other.id } : {}), isPaired: true })
+  return change(async () => {
+    const c = await read($, choice)
+    const own = await read($, mine)
+    if (c.isPaired) return use($, 'pair', { ...c, isPaired: false })
+    const look = find(own, c.one)
+    const other = look?.pair ? find(own, look.pair) : undefined
+    return use($, 'pair', { ...c, ...(look ? { [look.mode]: look.id } : {}), ...(other ? { [other.mode]: other.id } : {}), isPaired: true })
+  })
 }
 
 // ---- Favorites and hidden themes
@@ -102,18 +147,22 @@ async function mark($: EngineInterface, id: string, next: Marks) {
 }
 
 export async function toggleFavorite($: EngineInterface, id: string) {
-  const m = await read($, marks)
-  // A star brings a hidden theme back.
-  await mark($, id, m.favorites.includes(id)
-    ? { ...m, favorites: m.favorites.filter(x => x !== id) }
-    : { favorites: [id, ...m.favorites], hidden: m.hidden.filter(x => x !== id) })
+  return change(async () => {
+    const m = await read($, marks)
+    // A star brings a hidden theme back.
+    await mark($, id, m.favorites.includes(id)
+      ? { ...m, favorites: m.favorites.filter(x => x !== id) }
+      : { favorites: [id, ...m.favorites], hidden: m.hidden.filter(x => x !== id) })
+  })
 }
 
 export async function toggleHidden($: EngineInterface, id: string) {
-  const m = await read($, marks)
-  await mark($, id, m.hidden.includes(id)
-    ? { ...m, hidden: m.hidden.filter(x => x !== id) }
-    : { favorites: m.favorites.filter(x => x !== id), hidden: [...m.hidden, id] })
+  return change(async () => {
+    const m = await read($, marks)
+    await mark($, id, m.hidden.includes(id)
+      ? { ...m, hidden: m.hidden.filter(x => x !== id) }
+      : { favorites: m.favorites.filter(x => x !== id), hidden: [...m.hidden, id] })
+  })
 }
 
 // ---- Adding themes
@@ -122,20 +171,22 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').re
 
 /** Saves a theme to the person's own and puts it to use. */
 export async function keep($: EngineInterface, look: Look) {
-  const own = await read($, mine)
-  if (own.length >= MOST_MINE) return fail($, 'add', `You have ${MOST_MINE} themes of your own. Delete one to make room.`)
-  let id = `my-${slug(look.name)}`
-  for (let n = 2; own.some(l => l.id === id); n++) id = `my-${slug(look.name)}-${n}`
-  const kept = { ...look, id, note: look.note || 'Added by you' }
-  const next = [kept, ...own]
-  try {
-    await $.store.set('mine', next)
-  } catch (e) {
-    return fail($, 'add', `Couldn’t save the theme. ${say(e)}`)
-  }
-  await update($, mine, () => next)
-  await update($, view, v => ({ ...v, busy: '' as const, isAdding: false, found: null, find: '', draftId: v.draftId + 1 }))
-  if (await pick($, id)) $.ui.toast(`Added ${look.name}`)
+  return change(async () => {
+    const own = await read($, mine)
+    if (own.length >= MOST_MINE) return fail($, 'add', `You have ${MOST_MINE} themes of your own. Delete one to make room.`)
+    let id = `my-${slug(look.name)}`
+    for (let n = 2; own.some(l => l.id === id); n++) id = `my-${slug(look.name)}-${n}`
+    const kept = { ...look, id, note: look.note || 'Added by you' }
+    const next = [kept, ...own]
+    try {
+      await $.store.set('mine', next)
+    } catch (e) {
+      return fail($, 'add', `Couldn’t save the theme. ${say(e)}`)
+    }
+    await update($, mine, () => next)
+    await update($, view, v => ({ ...v, busy: '' as const, isAdding: false, found: null, find: '', draftId: v.draftId + 1 }))
+    if (await pick($, id)) $.ui.toast(`Added ${look.name}`)
+  })
 }
 
 /** Adds a theme found in an editor. */
@@ -144,20 +195,22 @@ export async function keepFound($: EngineInterface, f: Found) {
 }
 
 export async function forget($: EngineInterface, id: string) {
-  const own = await read($, mine)
-  const c = await read($, choice)
-  const next = own.filter(l => l.id !== id)
-  try {
-    await $.store.set('mine', next)
-  } catch (e) {
-    return fail($, id, `Couldn’t delete the theme. ${say(e)}`)
-  }
-  if ([c.one, ...(c.isPaired ? [c.light, c.dark] : [])].includes(id)) {
-    await use($, id, { one: c.one === id ? NORMAL : c.one, light: c.light === id ? START.light : c.light, dark: c.dark === id ? START.dark : c.dark, isPaired: c.isPaired })
-  }
-  await update($, mine, () => next)
-  const m = await read($, marks)
-  await mark($, id, { ...m, favorites: m.favorites.filter(x => x !== id) })
+  return change(async () => {
+    const own = await read($, mine)
+    const c = await read($, choice)
+    const next = own.filter(l => l.id !== id)
+    try {
+      await $.store.set('mine', next)
+    } catch (e) {
+      return fail($, id, `Couldn’t delete the theme. ${say(e)}`)
+    }
+    if ([c.one, ...(c.isPaired ? [c.light, c.dark] : [])].includes(id)) {
+      await use($, id, { one: c.one === id ? NORMAL : c.one, light: c.light === id ? START.light : c.light, dark: c.dark === id ? START.dark : c.dark, isPaired: c.isPaired })
+    }
+    await update($, mine, () => next)
+    const m = await read($, marks)
+    await mark($, id, { ...m, favorites: m.favorites.filter(x => x !== id) })
+  })
 }
 
 /** A theme as text, which the add field takes back. */

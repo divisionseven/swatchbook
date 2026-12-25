@@ -2,7 +2,7 @@ import { atom, read } from 'claude-code'
 import type { Register, RenderChildren } from 'claude-code'
 
 import type { Look } from '../types'
-import { FIRST, NORMAL, NO_MARKS, START, add, forget, keepFound, lookForThemes, pick, restore, set, shared, toggleFavorite, toggleHidden, togglePair } from './actions'
+import { FIRST, NORMAL, NO_MARKS, START, add, follow, forget, keepFound, lookForThemes, pick, restore, set, shared, toggleFavorite, toggleHidden, togglePair } from './actions'
 import { COLLECTION } from './collection'
 import { ADD, preview } from './preview'
 import { drawnAs, freeScroll, ready } from './scroll'
@@ -58,11 +58,17 @@ const iconSvg = (name: IconName, width: number, height: number, color = MID) =>
 // What is in the add field. The engine tells it on every change, and a button needs it at once.
 let typed = ''
 
+/** How often to look for a theme picked in another session, in milliseconds. */
+const FOLLOW = 1000
+let following: { cancel: () => void } | undefined
+
 export const register: Register = on => {
   freeScroll(on, PANE)
 
   on('session.start', async ($, e, next) => {
     await restore($)
+    following?.cancel()
+    following = $.clock.every(FOLLOW, () => follow($))
     const about = { description: 'Pick a color theme, or add your own', immediate: true } as const
     try {
       await $.command.register({ name: 'themes', ...about })
@@ -74,6 +80,7 @@ export const register: Register = on => {
 
   on('command.run', { command: ['themes', 'swatchbook'] }, async $ => {
     typed = ''
+    await follow($)
     await set($, { ...FIRST, draftId: (await read($, view)).draftId + 1 })
     await $.ui.open({ id: PANE, title: 'Themes' })
     const c = await read($, choice)
