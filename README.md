@@ -1,23 +1,32 @@
-<p>
+<div align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/header-phone-dark.png">
-    <source media="(max-width: 600px)" srcset="assets/header-phone-light.png">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.png">
-    <img src="assets/header-light.png" width="100%" alt="Swatchbook: forty themes for Claude, and any you add. A fan deck of forty paint chips, one for each theme.">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
+    <img src="assets/logo-light.png" width="500" alt="A fan deck of forty paint chips, one for each theme">
   </picture>
-</p>
 
-Swatchbook is a theme picker for the Claude desktop app. Type `/themes` in the Code tab, click a card, and the chat, the panes, the buttons and the code all change at once. It comes with forty themes, 26 dark and 14 light. When none of them is right, describe the one you want.
+# Swatchbook
+
+### Forty themes for the Claude desktop app, and any you add
+
+[![Claude Code: 2.1.324+](https://img.shields.io/badge/Claude_Code-2.1.324%2B-black?logo=claude&logoColor=white)](#install) [![Themes: 26 dark, 14 light](https://img.shields.io/badge/Themes-26_dark%2C_14_light-black)](#the-collection) [![Tested on: macOS](https://img.shields.io/badge/Tested_on-macOS-black?logo=apple&logoColor=white)](#install) [![License: MIT](https://img.shields.io/badge/License-MIT-black)](LICENSE)
+
+[Install](#install) &nbsp;•&nbsp; [Add your own](#add-your-own) &nbsp;•&nbsp; [Favorites](#keep-the-ones-you-like) &nbsp;•&nbsp; [Collection](#the-collection)
+
+<br>
+
+  <img src="assets/demo.webp" width="100%" alt="Two panes side by side. In the picker on the right, clicking Tokyo Night, Monokai, Solarized Dark and Rosé Pine Dawn changes the colors of both. Then typing 'rain on slate roofs' makes a new blue-gray theme.">
+
+</div>
+
+## Get started
+
+Click a card and the chat, the panes, the buttons and the code all change at once. When none of the forty is right, describe the one you want.
 
 ```sh
 claude plugin install swatchbook --marketplace divisionseven/swatchbook
 ```
 
-[Other ways to install](#install)
-
-<p align="center">
-  <img src="assets/demo.webp" width="100%" alt="Two panes side by side. In the picker on the right, clicking Tokyo Night, Monokai, Solarized Dark and Rosé Pine Dawn changes the colors of both. Then typing 'rain on slate roofs' makes a new blue-gray theme.">
-</p>
+Then type `/themes` in the Code tab. There are [other ways to install](#install) too.
 
 ## Add your own
 
