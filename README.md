@@ -8,7 +8,7 @@
 
 ### Forty themes for the Claude desktop app, and any you add
 
-[![Claude Code: 2.1.324+](https://img.shields.io/badge/Claude_Code-2.1.324%2B-black?logo=claude&logoColor=white)](#install) [![Themes: 26 dark, 14 light](https://img.shields.io/badge/Themes-26_dark%2C_14_light-black)](#the-collection) [![Tested on: macOS](https://img.shields.io/badge/Tested_on-macOS-black?logo=apple&logoColor=white)](#install) [![License: MIT](https://img.shields.io/badge/License-MIT-black)](LICENSE)
+[![Claude Code: 2.1.324+](https://img.shields.io/badge/Claude_Code-2.1.324%2B-D97757?logo=claude&logoColor=white)](#install) [![Themes: 26 dark, 14 light](https://img.shields.io/badge/Themes-26_dark%2C_14_light-blue)](#the-collection) [![Tested on: macOS](https://img.shields.io/badge/Tested_on-macOS-brightgreen?logo=apple&logoColor=white)](#install) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 [Install](#install) &nbsp;•&nbsp; [Add your own](#add-your-own) &nbsp;•&nbsp; [Favorites](#keep-the-ones-you-like) &nbsp;•&nbsp; [Collection](#the-collection)
 
