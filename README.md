@@ -104,6 +104,7 @@ If another plugin already uses `/themes`, open the picker with `/swatchbook`. Us
 A mod is code that runs with your permissions, so here is all of it.
 
 - It sets the app's colors. It saves the themes you add, your favorites, the ones you hid, and which theme is in use.
+- It checks those saved choices once a second, so a theme you pick in one session shows up in every open session.
 - **From VS Code** reads the theme files in your editors' extension folders. It looks only when you press the button.
 - Pasting a path reads that one file.
 - **Make theme** sends your description and the current theme's colors to Claude Sonnet, through the account you use for Claude Code. Pasted themes are read on your computer and aren't sent.
@@ -164,6 +165,6 @@ Blackout is Swatchbook's own. The other palettes are adapted from other people's
 
 ## License
 
-[MIT](LICENSE), for the code written for this mod. `hooks/make-colors.js` comes from Anthropic's plugin authoring kit and is included unchanged. The adapted palettes belong to the projects above.
+[MIT](LICENSE)
 
 The pane in the theme pictures is [Sidetrack](https://github.com/divisionseven/sidetrack), source control for Claude Code by the same maker.
