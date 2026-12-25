@@ -1,0 +1,11 @@
+{
+  "name": "swatchbook",
+  "version": "1.0.0",
+  "description": "Forty color themes for the Code tab, and any you describe, paste or bring from VS Code",
+  "author": {
+    "name": "Division 7"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/divisionseven/swatchbook",
+  "types": "./types/index.d.ts"
+}

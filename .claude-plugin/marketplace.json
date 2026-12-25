@@ -1,0 +1,13 @@
+{
+  "name": "swatchbook",
+  "description": "A theme picker for the Claude desktop app",
+  "owner": {
+    "name": "Division 7"
+  },
+  "plugins": [
+    {
+      "name": "swatchbook",
+      "source": "./"
+    }
+  ]
+}
