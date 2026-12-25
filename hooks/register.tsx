@@ -56,6 +56,8 @@ const iconSvg = (name: IconName, width: number, height: number, color = MID) =>
 
 // What is in the add field. The engine tells it on every change, and a button needs it at once.
 let typed = ''
+// Where the pane was last drawn.
+let isOnDesktop = false
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -79,10 +81,16 @@ export const register: Register = on => {
     return {}
   })
 
+  // The engine remembers the control last pressed. Whenever the pane itself takes focus, the desktop app asks for
+  // that control and scrolls back to it, however far away it is. So on the desktop nothing is remembered: the
+  // app's own focus still moves as usual. In a terminal the engine's memory is the focus, so it stays.
+  on('ui.focus', { requestId: PANE }, ($, e, next) => (isOnDesktop && e.element !== undefined ? {} : next(e)))
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Input, Text } = $.ui.resolve(e)
     const Svg = e.surface === 'terminal' ? null : $.ui.resolve(e).Svg
     const isDesktop = e.surface === 'desktop'
+    isOnDesktop = isDesktop
     const NONE = isDesktop ? 0.0001 : 0
     const c = await read($, choice)
     const own = await read($, mine)
