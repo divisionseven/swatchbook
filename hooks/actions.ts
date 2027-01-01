@@ -4,17 +4,18 @@ import type { EngineInterface } from 'claude-code'
 import type { Choice, Found, Look, Marks, Mode, Seed, View } from '../types'
 import { solid } from './color'
 import { COLLECTION } from './collection'
-import { colorsOf, colorsOfPair, fit, lookFrom } from './look'
+import { colorsOf, colorsOfPair, fit, lookFrom, retune } from './look'
+import type { Changes } from './look'
 import { isVsCodeTheme, parseLoose, seedFrom } from './vscode'
 
 export const NORMAL = 'normal'
 export const START: Choice = { one: NORMAL, light: 'github-light', dark: 'github-dark', isPaired: false }
-export const FIRST: View = { find: '', isAdding: false, found: null, busy: '', error: '', errorAt: '', menu: '', isSure: false, isHiddenOpen: false, draftId: 0 }
+export const FIRST: View = { find: '', isAdding: false, found: null, busy: '', error: '', errorAt: '', menu: '', edit: null, isSure: false, isHiddenOpen: false, draftId: 0 }
 const choice = atom({ plugin: 'swatchbook', key: 'choice' } as const, START, { shape: 'choice-1' })
 const mine = atom({ plugin: 'swatchbook', key: 'mine' } as const, [], { shape: 'mine-1' })
 export const NO_MARKS: Marks = { favorites: [], hidden: [] }
 const marks = atom({ plugin: 'swatchbook', key: 'marks' } as const, NO_MARKS, { shape: 'marks-1' })
-const view = atom({ plugin: 'swatchbook', key: 'view' } as const, FIRST, { shape: 'view-1' })
+const view = atom({ plugin: 'swatchbook', key: 'view' } as const, FIRST, { shape: 'view-2' })
 
 const MOST_MINE = 200
 const MOST_FOUND = 120
@@ -77,6 +78,7 @@ async function change<T>(work: () => Promise<T>) {
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const inUse = (c: Choice, own: Look[]) => (c.isPaired ? [c.light, c.dark] : [c.one]).map(id => find(own, id))
 let isFollowing = false
 /** Takes over what another session saved. The app paints each session by itself, and tells the others nothing. */
 export async function follow($: EngineInterface) {
@@ -89,7 +91,7 @@ export async function follow($: EngineInterface) {
     if (changes !== before) return
     if (!isSame(m, marksNow)) await update($, marks, () => m)
     if (!isSame(own, ownNow)) await update($, mine, () => own)
-    if (isSame(c, now)) return
+    if (isSame(c, now) && isSame(inUse(c, own), inUse(now, ownNow))) return
     await update($, choice, () => c)
     await paint($, c, own)
   } catch (e) {
@@ -293,6 +295,116 @@ export async function add($: EngineInterface, typed: string) {
   } catch (e) {
     await fail($, 'add', say(e))
   }
+}
+
+// ---- Changing a theme of their own
+
+const COLORS = ['background', 'foreground', 'accent', 'danger', 'success', 'warning', 'pro'] as const
+const CHANGES = {
+  type: 'object',
+  properties: {
+    mode: { type: 'string', enum: ['dark', 'light'] },
+    ...Object.fromEntries(COLORS.map(k => [k, { type: 'string', description: 'Six-digit hex color, such as #1a2b3c' }])),
+  },
+  additionalProperties: false,
+}
+
+async function asked($: EngineInterface, look: Look, wish: string): Promise<Changes | string> {
+  const now: Record<string, string> = {
+    mode: look.mode, background: look.surfaces[1], foreground: look.text[0],
+    accent: look.accent, danger: look.danger, success: look.success, warning: look.warning, pro: look.pro,
+  }
+  const r = await $.model.complete({
+    model: 'sonnet',
+    system: 'You adjust a color theme for a desktop chat and coding app. Answer with only the fields that have to change to do what the person asks, and leave out the rest. '
+      + 'danger stays reddish, success greenish and warning yellowish. The background is very dark or very light, never in between.',
+    prompt: `The theme, named ${look.name}: ${JSON.stringify(now)}\n\nThe change they want: ${wish.slice(0, 4000)}`,
+    schema: CHANGES,
+    maxTokens: 800,
+    timeoutMs: 45_000,
+  })
+  if (!r.isAnswered) return 'Claude did not answer. Try again.'
+  let v: Record<string, unknown>
+  try {
+    v = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)) as Record<string, unknown>
+  } catch {
+    return 'Claude’s answer wasn’t a change. Try again.'
+  }
+  const changed: [string, string][] = COLORS.flatMap((k): [string, string][] => {
+    const color = solid(v[k])
+    return color && color !== now[k] ? [[k, color]] : []
+  })
+  if ((v.mode === 'dark' || v.mode === 'light') && v.mode !== look.mode) changed.push(['mode', v.mode])
+  return changed.length ? (Object.fromEntries(changed) as Changes) : 'Nothing changed. Try saying it another way.'
+}
+
+/** Saves a theme over itself. */
+async function replace($: EngineInterface, look: Look) {
+  const next = (await read($, mine)).map(l => (l.id === look.id ? look : l))
+  await $.store.set('mine', next)
+  await update($, mine, () => next)
+}
+
+export async function startEdit($: EngineInterface, id: string) {
+  await set($, { edit: { id, was: null }, isSure: false, error: '', errorAt: '' })
+}
+
+/** Keeps the theme as it now is, or leaves it alone if nothing was asked yet. */
+export async function endEdit($: EngineInterface) {
+  await set($, { edit: null, menu: '', error: '', errorAt: '' })
+}
+
+/** Changes a theme of theirs the way the words say, and puts it to use. */
+export async function tune($: EngineInterface, id: string, typed: string) {
+  const text = typed.trim()
+  if (!text) return fail($, id, 'Say what to change first.')
+  // A pasted theme stays on this computer.
+  if (isCode(text)) return fail($, id, 'Say the change in words.')
+  if ((await read($, view)).busy) return
+  const before = find(await read($, mine), id)
+  if (!before) return
+  await set($, { busy: 'Changing', error: '', errorAt: '' })
+  try {
+    const changes = await asked($, before, text)
+    if (typeof changes === 'string') return await fail($, id, changes)
+    const next = retune(before, changes)
+    await change(async () => {
+      const edit = (await read($, view)).edit
+      // Closed or deleted while Claude was at work: the answer is no longer wanted.
+      const look = find(await read($, mine), id)
+      if (edit?.id !== id || !look) return
+      const c = await read($, choice)
+      await replace($, next)
+      const isUsed = (c.isPaired ? [c.light, c.dark] : [c.one]).includes(id) && look.mode === next.mode
+      // A theme that went from dark to light, or back, gives up the place it had among the pair.
+      const freed = look.mode !== next.mode && c[look.mode] === id ? { ...c, [look.mode]: START[look.mode] } : c
+      const isOn = isUsed ? await use($, id, c) : await use($, id, { ...freed, one: id, [next.mode]: id })
+      if (!isOn) return replace($, look)
+      const used = await read($, choice)
+      await update($, view, v => ({ ...v, edit: { id, was: edit.was ?? { look, choice: c, used } }, draftId: v.draftId + 1 }))
+    })
+  } catch (e) {
+    await fail($, id, `Couldn’t change the theme. ${say(e)}`)
+  } finally {
+    await set($, { busy: '' })
+  }
+}
+
+/** Puts a theme back as it was before it was edited. */
+export async function undoEdit($: EngineInterface) {
+  return change(async () => {
+    const { edit } = await read($, view)
+    if (!edit?.was) return endEdit($)
+    const { look, choice: then, used } = edit.was
+    try {
+      await replace($, look)
+    } catch (e) {
+      return fail($, edit.id, `Couldn’t undo. ${say(e)}`)
+    }
+    const c = await read($, choice)
+    // A theme picked since the edit stays.
+    if (await use($, edit.id, isSame(c, used) ? then : c)) await endEdit($)
+  })
 }
 
 // ---- Themes from an editor

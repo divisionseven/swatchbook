@@ -54,12 +54,14 @@ export type View = {
   isAdding: boolean
   /** Themes from the person's editors, once they asked for them. */
   found: Found[] | null
-  busy: '' | 'Making' | 'Looking'
+  busy: '' | 'Making' | 'Looking' | 'Changing'
   error: string
   /** Where the error shows: `add`, or a theme's id. */
   errorAt: string
   /** The theme whose actions show. */
   menu: string
+  /** The theme of theirs being changed, and how to put it back once something has. */
+  edit: { id: string; was: { look: Look; choice: Choice; used: Choice } | null } | null
   /** Its delete waits for a second press. */
   isSure: boolean
   /** Whether the hidden themes show. */

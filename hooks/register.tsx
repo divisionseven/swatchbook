@@ -2,7 +2,7 @@ import { atom, read } from 'claude-code'
 import type { Register, RenderChildren } from 'claude-code'
 
 import type { Look } from '../types'
-import { FIRST, NORMAL, NO_MARKS, START, add, follow, forget, keepFound, lookForThemes, pick, restore, set, shared, toggleFavorite, toggleHidden, togglePair } from './actions'
+import { FIRST, NORMAL, NO_MARKS, START, add, follow, forget, keepFound, lookForThemes, pick, restore, set, shared, startEdit, endEdit, toggleFavorite, toggleHidden, togglePair, tune, undoEdit } from './actions'
 import { COLLECTION } from './collection'
 import { ADD, preview } from './preview'
 import { drawnAs, freeScroll, ready } from './scroll'
@@ -11,7 +11,7 @@ import { drawnAs, freeScroll, ready } from './scroll'
 const choice = atom({ plugin: 'swatchbook', key: 'choice' } as const, START, { shape: 'choice-1' })
 const mine = atom({ plugin: 'swatchbook', key: 'mine' } as const, [], { shape: 'mine-1' })
 const marks = atom({ plugin: 'swatchbook', key: 'marks' } as const, NO_MARKS, { shape: 'marks-1' })
-const view = atom({ plugin: 'swatchbook', key: 'view' } as const, FIRST, { shape: 'view-1' })
+const view = atom({ plugin: 'swatchbook', key: 'view' } as const, FIRST, { shape: 'view-2' })
 
 const PANE = 'swatchbook'
 // The pixels in one column of the desktop's font.
@@ -32,6 +32,8 @@ const EDGE = '#8d929c66'
 const EDGE_LIT = '#8d929cb3'
 
 const PATHS = {
+  edit: '<path d="M10.500 3l2.500 2.500-7.500 7.500-3 .5.5-3zM9 4.500l2.500 2.500"/>',
+  undo: '<path d="M5.500 3L2.800 5.700l2.700 2.700"/><path d="M3 5.700h6.200a3.600 3.600 0 010 7.200H6"/>',
   plus: '<path d="M8 3.500v9M3.500 8h9"/>',
   spark: '<path d="M8 2.600c.5 3.300 2.100 4.900 5.400 5.400-3.300.5-4.900 2.100-5.400 5.400-.5-3.300-2.100-4.900-5.400-5.400 3.300-.5 4.900-2.100 5.400-5.400z"/>',
   editor: '<path d="M5.500 5L2.500 8l3 3M10.500 5l3 3-3 3"/>',
@@ -57,6 +59,8 @@ const iconSvg = (name: IconName, width: number, height: number, color = MID) =>
 
 // What is in the add field. The engine tells it on every change, and a button needs it at once.
 let typed = ''
+// The same for the field that says what to change.
+let wished = ''
 
 /** How often to look for a theme picked in another session, in milliseconds. */
 const FOLLOW = 1000
@@ -149,7 +153,7 @@ export const register: Register = on => {
         </Button>
       )
       const more = (
-        <Button key={`more:${id}`} plain label={`More for ${name}`} onPress={async () => { await set($, { menu: v.menu === id ? '' : id, isSure: false }) }}>
+        <Button key={`more:${id}`} plain label={`More for ${name}`} onPress={async () => { await set($, { menu: v.menu === id ? '' : id, isSure: false, edit: null }) }}>
           {Svg ? <Box>{icon('more', 26, 24)}</Box> : <Text>⋯</Text>}
         </Button>
       )
@@ -190,6 +194,7 @@ export const register: Register = on => {
     const entry = (l: Look): Entry => {
       const isOwn = own.some(x => x.id === l.id)
       const isHidden = m.hidden.includes(l.id)
+      const edit = v.edit?.id === l.id ? v.edit : null
       return {
       id: l.id,
       draw: card(l, () => pick($, l.id), `use:${l.id}`, true),
@@ -197,13 +202,26 @@ export const register: Register = on => {
         problem(l.id),
         v.menu === l.id && (
           <Box key={`menu:${l.id}`} flexDirection="column" gap={NONE} paddingX="xs" paddingY="xs" borderStyle="round" borderColor={LINE} backgroundColor={PANEL}>
-            {menuRow(`share:${l.id}`, 'copy', `Copy ${l.name} to share`, async () => {
+            {edit && (
+              <Box flexDirection="column" gap="xs" {...(isDesktop ? { paddingX: 0.5, paddingY: 'xs' as const } : {})}>
+                <Input key={`tune-${l.id}-${v.draftId}`} rows={2} autoFocus placeholder={edit.was ? 'Anything else?' : 'What should change? Like “a warmer accent”.'}
+                  onInput={t => { wished = t }} onSubmit={async t => { wished = t; await tune($, l.id, t) }} />
+                <Box flexDirection="row" flexWrap="wrap" gap="xs">
+                  {press(`tune:${l.id}`, 'Change it', () => tune($, l.id, wished), 'spark', 'Changing')}
+                  {edit.was && press(`done:${l.id}`, 'Keep', () => endEdit($), 'on')}
+                  {edit.was && press(`undo:${l.id}`, 'Undo', () => undoEdit($), 'undo')}
+                  {!edit.was && press(`cancel:${l.id}`, 'Cancel', () => endEdit($), 'close')}
+                </Box>
+              </Box>
+            )}
+            {!edit && isOwn && !v.isSure && menuRow(`edit:${l.id}`, 'edit', `Edit ${l.name}`, () => { wished = ''; return startEdit($, l.id) })}
+            {!edit && menuRow(`share:${l.id}`, 'copy', `Copy ${l.name} to share`, async () => {
               const r = await $.ui.copy({ text: shared(l), surface: e.surface })
               if (r.isCopied) $.ui.toast('Copied. Paste it into Swatchbook’s add field to use it elsewhere.')
               await set($, { menu: '' })
             })}
-            {!isOwn && menuRow(`hide:${l.id}`, isHidden ? 'show' : 'hide', isHidden ? `Show ${l.name} again` : `Hide ${l.name}`, () => toggleHidden($, l.id))}
-            {isOwn && !v.isSure && menuRow(`ask:${l.id}`, 'trash', `Delete ${l.name}`, () => set($, { isSure: true }))}
+            {!edit && !isOwn && menuRow(`hide:${l.id}`, isHidden ? 'show' : 'hide', isHidden ? `Show ${l.name} again` : `Hide ${l.name}`, () => toggleHidden($, l.id))}
+            {!edit && isOwn && !v.isSure && menuRow(`ask:${l.id}`, 'trash', `Delete ${l.name}`, () => set($, { isSure: true }))}
             {isOwn && v.isSure && (
               <Box flexDirection="column" gap="xs" {...(isDesktop ? { paddingX: 0.5, paddingTop: 'xs' as const } : {})}>
                 <Text>Delete {l.name}? You can’t undo this.</Text>
