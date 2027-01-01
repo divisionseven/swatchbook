@@ -16,6 +16,8 @@ const view = atom({ plugin: 'swatchbook', key: 'view' } as const, FIRST, { shape
 const PANE = 'swatchbook'
 // The pixels in one column of the desktop's font.
 const COLUMN = 8.7
+// Room at each side of the pane for a focused field's outline, which its scrolling box would cut off.
+const REACH = 4 / COLUMN
 // Centers the two actions on a card's two lines of words.
 const ACTIONS_UP = 0.15
 const CARD = 150
@@ -353,7 +355,7 @@ export const register: Register = on => {
         )}
         {!isDesktop && <Text dimColor size="footnote">Themes show in the Claude desktop app.</Text>}
       </Box>,
-      e.surface, Box,
+      e.surface, Box, REACH,
     )
   })
 }
