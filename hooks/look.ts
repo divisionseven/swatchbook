@@ -110,6 +110,30 @@ export function fit(seed: Seed, id: string, isForDrawing = false): Look {
   }
 }
 
+export type Changes = Partial<Pick<Seed, 'mode' | 'background' | 'foreground' | 'accent' | 'danger' | 'success' | 'warning' | 'pro'>>
+
+/** A theme with only what was asked for changed. A new page or text color moves every shade, so then all of it is fitted again. */
+export function retune(look: Look, changes: Changes): Look {
+  const moved = changes.mode !== undefined || changes.background !== undefined || changes.foreground !== undefined
+  if (!moved) {
+    const next = { ...look }
+    for (const k of ['accent', 'danger', 'success', 'warning', 'pro'] as const) {
+      const color = changes[k]
+      if (color) next[k] = readable(color, look.surfaces, k === 'accent' ? 3 : 3.6)
+    }
+    if (paints(next)) return next
+  }
+  const { accent, danger, success, warning, pro, modified, conflicting, codeTheme } = look
+  const seed: Seed = {
+    name: look.name, note: look.note, mode: look.mode, background: look.surfaces[1], foreground: look.text[0],
+    accent, danger, success, warning, pro,
+    ...(changes.background || changes.mode ? {} : { side: look.surfaces[0] }),
+    ...(modified ? { modified } : {}), ...(conflicting ? { conflicting } : {}), ...(codeTheme ? { codeTheme } : {}),
+    ...changes,
+  }
+  return fit(seed, look.id)
+}
+
 /** A theme from stored or pasted data, or undefined if it isn't one. */
 export function lookFrom(value: unknown, id?: string): Look | undefined {
   const v = value as Partial<Record<keyof Look, unknown>> | null

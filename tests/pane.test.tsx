@@ -204,3 +204,48 @@ test('follows a theme picked in another session', async ($, on) => {
   expect([(s.saved as Saved).choice?.one, now(), (s.saved as Saved).marks?.favorites]).toEqual(['dracula', 4, ['nord']])
   await ui.unmount()
 })
+
+test('edits a theme of theirs in place, and undo puts it back', async ($, on) => {
+  const s = app(on)
+  const saved = s.saved as { mine?: Record<string, unknown>[]; choice?: { one: string } }
+  await $.command.run(open)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const field = async (start: string) => (await ui.findAll({ type: 'Input' })).map(x => String(x.key)).find(k => k.startsWith(start)) ?? ''
+  await ui.press({ key: 'add' })
+  await ui.input({ key: await field('wish-'), text: LANTERN })
+  const before = saved.mine?.[0]
+  await ui.press({ key: 'use:nord' })
+  await ui.press({ key: 'more:my-pine-lantern' })
+  await ui.press({ key: 'edit:my-pine-lantern' })
+  // A pasted theme is not sent, and no answer changes nothing.
+  await ui.input({ key: await field('tune-'), text: LANTERN })
+  expect(s.asked).toBe('')
+  await ui.input({ key: await field('tune-'), text: 'a blue accent' })
+  expect(await ui.find({ type: 'Text', text: /did not answer/ })).toBeDefined()
+  expect(saved.mine?.[0]).toEqual(before)
+  s.answer = JSON.stringify({ accent: '#6fb3ff' })
+  await ui.input({ key: await field('tune-'), text: 'a blue accent' })
+  const after = saved.mine?.[0]
+  expect(after?.accent === before?.accent).toBe(false)
+  expect({ ...after, accent: before?.accent }).toEqual(before)
+  expect([saved.mine?.length, saved.choice?.one]).toEqual([1, 'my-pine-lantern'])
+  await ui.press({ key: 'undo:my-pine-lantern' })
+  expect(saved.mine?.[0]).toEqual(before)
+  expect(saved.choice?.one).toBe('nord')
+  await ui.press({ key: 'more:my-pine-lantern' })
+  await ui.press({ key: 'edit:my-pine-lantern' })
+  await ui.input({ key: await field('tune-'), text: 'a blue accent' })
+  await ui.press({ key: 'done:my-pine-lantern' })
+  expect(saved.mine?.[0]).toEqual(after)
+})
+
+test('repaints when another session edits the theme in use', async ($, on) => {
+  const look = { id: 'my-x', name: 'X', note: '', mode: 'dark', surfaces: ['#0d1512', '#12201b', '#182620', '#1f2d27'], text: ['#e8f0ea', '#c0ccc4', '#9aa89f'], accent: '#e8a24a', danger: '#f2777a', success: '#8fc77a', warning: '#e5b567', pro: '#b49ce1' }
+  const s = app(on, { mine: [look], choice: { one: 'my-x', light: 'github-light', dark: 'my-x', isPaired: false } })
+  await $.session.start(start)
+  s.saved.mine = [{ ...look, accent: '#6fb3ff' }]
+  await $.command.run(open)
+  expect(s.themes.length).toBe(2)
+  await $.command.run(open)
+  expect(s.themes.length).toBe(2)
+})

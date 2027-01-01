@@ -43,7 +43,7 @@ Click **Your own** and choose a way in.
 - **Bring one from VS Code.** Swatchbook finds the color themes installed in VS Code, Cursor, Windsurf and VSCodium, and shows them as cards.
 - **Paste one.** It takes the JSON of a VS Code theme, a path to that file, or a theme someone shared from Swatchbook.
 
-Whatever you start from, Swatchbook adjusts it until text is readable on every surface, then puts it to use. The menu on your theme's card copies it as text to send to someone, or deletes it.
+Whatever you start from, Swatchbook adjusts it until text is readable on every surface, then puts it to use. The menu on your theme's card edits it, copies it as text to send to someone, or deletes it. To edit, say what should change, like "a warmer accent". Then keep the result or undo it.
 
 ## Keep the ones you like
 

@@ -2,7 +2,7 @@ import { atom, read } from 'claude-code'
 import type { Register, RenderChildren } from 'claude-code'
 
 import type { Look } from '../types'
-import { FIRST, NORMAL, NO_MARKS, START, add, follow, forget, keepFound, lookForThemes, pick, restore, set, shared, toggleFavorite, toggleHidden, togglePair } from './actions'
+import { FIRST, NORMAL, NO_MARKS, START, add, follow, forget, keepFound, lookForThemes, pick, restore, set, shared, startEdit, endEdit, toggleFavorite, toggleHidden, togglePair, tune, undoEdit } from './actions'
 import { COLLECTION } from './collection'
 import { ADD, preview } from './preview'
 import { drawnAs, freeScroll, ready } from './scroll'
@@ -11,11 +11,13 @@ import { drawnAs, freeScroll, ready } from './scroll'
 const choice = atom({ plugin: 'swatchbook', key: 'choice' } as const, START, { shape: 'choice-1' })
 const mine = atom({ plugin: 'swatchbook', key: 'mine' } as const, [], { shape: 'mine-1' })
 const marks = atom({ plugin: 'swatchbook', key: 'marks' } as const, NO_MARKS, { shape: 'marks-1' })
-const view = atom({ plugin: 'swatchbook', key: 'view' } as const, FIRST, { shape: 'view-1' })
+const view = atom({ plugin: 'swatchbook', key: 'view' } as const, FIRST, { shape: 'view-2' })
 
 const PANE = 'swatchbook'
 // The pixels in one column of the desktop's font.
 const COLUMN = 8.7
+// Room at each side of the pane for a focused field's outline, which its scrolling box would cut off.
+const REACH = 4 / COLUMN
 // Centers the two actions on a card's two lines of words.
 const ACTIONS_UP = 0.15
 const CARD = 150
@@ -30,8 +32,11 @@ const PANEL = '#8d929c14'
 const RAISED = '#ffffff1a'
 const EDGE = '#8d929c66'
 const EDGE_LIT = '#8d929cb3'
+const CLEAR = '#8d929c00'
 
 const PATHS = {
+  edit: '<path d="M10.500 3l2.500 2.500-7.500 7.500-3 .5.5-3zM9 4.500l2.500 2.500"/>',
+  undo: '<path d="M5.500 3L2.800 5.700l2.700 2.700"/><path d="M3 5.700h6.200a3.600 3.600 0 010 7.200H6"/>',
   plus: '<path d="M8 3.500v9M3.500 8h9"/>',
   spark: '<path d="M8 2.600c.5 3.300 2.100 4.900 5.400 5.400-3.300.5-4.900 2.100-5.400 5.400-.5-3.300-2.100-4.900-5.400-5.400 3.300-.5 4.900-2.100 5.400-5.400z"/>',
   editor: '<path d="M5.500 5L2.500 8l3 3M10.500 5l3 3-3 3"/>',
@@ -57,6 +62,8 @@ const iconSvg = (name: IconName, width: number, height: number, color = MID) =>
 
 // What is in the add field. The engine tells it on every change, and a button needs it at once.
 let typed = ''
+// The same for the field that says what to change.
+let wished = ''
 
 /** How often to look for a theme picked in another session, in milliseconds. */
 const FOLLOW = 1000
@@ -101,16 +108,17 @@ export const register: Register = on => {
 
     const icon = (name: IconName, width = 18, height = 28, color = MID) =>
       Svg ? <Box flexShrink={0}><Svg source={iconSvg(name, width, height, color)} alt="" width={width} height={height} /></Box> : null
-    const press = (key: string, label: string, onPress: () => unknown, name: IconName, doing = '') => {
+    const press = (key: string, label: string, onPress: () => unknown, name: IconName, doing = '', look: 'primary' | 'plain' | 'quiet' = 'plain') => {
       const isDoing = doing !== '' && v.busy === doing
       const text = isDoing ? `${doing}…` : label
       const run = async () => { await onPress() }
-      if (!isDesktop || !Svg) return <Button key={key} label={text} onPress={run} />
+      if (!isDesktop || !Svg) return <Button key={key} label={text} onPress={run} {...(look === 'primary' ? { variant: 'primary' as const } : {})} />
       return (
         <Box flexShrink={0}>
           <Button key={key} plain label={label} onPress={run}>
             <Box key={`edge:${key}`} flexDirection="row" alignItems="center" gap={0.5} paddingLeft="xs" paddingRight="md" paddingY={0}
-              borderStyle="single" borderColor={EDGE} backgroundColor={RAISED} hover={{ borderColor: EDGE_LIT }}>
+              borderStyle="single" borderColor={look === 'primary' ? 'suggestion' : look === 'quiet' ? CLEAR : EDGE}
+              backgroundColor={look === 'quiet' ? CLEAR : RAISED} hover={{ borderColor: look === 'primary' ? 'suggestion' : EDGE_LIT }}>
               {icon(isDoing ? 'busy' : name, 18, 26)}
               <Text wrap="truncate-end" dimColor={v.busy !== '' && !isDoing}>{text}</Text>
             </Box>
@@ -127,6 +135,21 @@ export const register: Register = on => {
       <Box key={`error:${at}`} flexDirection="row" alignItems="flex-start" gap="xs">
         {icon('alert', 18, 20, RED)}
         <Box flexGrow={1} flexShrink={1} minWidth={0}><Text color="error">{v.error}</Text></Box>
+      </Box>
+    )
+
+    const form = (key: string, title: string, status: string, field: RenderChildren, actions: RenderChildren, out: RenderChildren, at: string) => (
+      <Box key={key} flexDirection="column" gap="xs">
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="xs">
+          <Text weight="semibold" wrap="truncate-end">{title}</Text>
+          {status !== '' && <Text dimColor size="footnote">{status}</Text>}
+        </Box>
+        {field}
+        <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap="xs">
+          <Box flexDirection="row" flexWrap="wrap" gap="xs">{actions}</Box>
+          {out}
+        </Box>
+        {problem(at)}
       </Box>
     )
 
@@ -149,7 +172,7 @@ export const register: Register = on => {
         </Button>
       )
       const more = (
-        <Button key={`more:${id}`} plain label={`More for ${name}`} onPress={async () => { await set($, { menu: v.menu === id ? '' : id, isSure: false }) }}>
+        <Button key={`more:${id}`} plain label={`More for ${name}`} onPress={async () => { await set($, { menu: v.menu === id ? '' : id, isSure: false, edit: null }) }}>
           {Svg ? <Box>{icon('more', 26, 24)}</Box> : <Text>⋯</Text>}
         </Button>
       )
@@ -190,13 +213,28 @@ export const register: Register = on => {
     const entry = (l: Look): Entry => {
       const isOwn = own.some(x => x.id === l.id)
       const isHidden = m.hidden.includes(l.id)
+      const edit = v.edit?.id === l.id ? v.edit : null
       return {
       id: l.id,
       draw: card(l, () => pick($, l.id), `use:${l.id}`, true),
       after: [
-        problem(l.id),
-        v.menu === l.id && (
+        !edit && problem(l.id),
+        v.menu === l.id && edit && form(
+          `edit:${l.id}`, `Edit ${l.name}`, edit.was ? 'Changed' : '',
+          <Input key={`tune-${l.id}-${v.draftId}`} rows={3} autoFocus placeholder={edit.was ? 'Anything else?' : 'What should change? Like “a warmer accent”.'}
+            onInput={t => { wished = t }} onSubmit={async t => { wished = t; await tune($, l.id, t) }} />,
+          [
+            edit.was && press(`done:${l.id}`, 'Keep', () => endEdit($), 'on', '', 'primary'),
+            press(`tune:${l.id}`, 'Change it', () => tune($, l.id, wished), 'spark', 'Changing', edit.was ? 'plain' : 'primary'),
+          ],
+          edit.was
+            ? press(`undo:${l.id}`, 'Undo', () => undoEdit($), 'undo', '', 'quiet')
+            : press(`cancel:${l.id}`, 'Cancel', () => endEdit($), 'close', '', 'quiet'),
+          l.id,
+        ),
+        v.menu === l.id && !edit && (
           <Box key={`menu:${l.id}`} flexDirection="column" gap={NONE} paddingX="xs" paddingY="xs" borderStyle="round" borderColor={LINE} backgroundColor={PANEL}>
+            {isOwn && !v.isSure && menuRow(`edit:${l.id}`, 'edit', `Edit ${l.name}`, () => { wished = ''; return startEdit($, l.id) })}
             {menuRow(`share:${l.id}`, 'copy', `Copy ${l.name} to share`, async () => {
               const r = await $.ui.copy({ text: shared(l), surface: e.surface })
               if (r.isCopied) $.ui.toast('Copied. Paste it into Swatchbook’s add field to use it elsewhere.')
@@ -259,16 +297,17 @@ export const register: Register = on => {
 
     const adding = v.isAdding && (
       <Box key="adding" flexDirection="column" gap="lg">
-        <Box flexDirection="column" gap="sm">
-          <Input key={`wish-${v.draftId}`} rows={3} autoFocus placeholder="Describe a theme, like “rain on slate roofs” or “this, but warmer”. Or paste a VS Code theme."
-            onInput={t => { typed = t }} onSubmit={async t => { typed = t; await add($, t) }} />
-          <Box flexDirection="row" flexWrap="wrap" gap="xs">
-            {press('make', 'Make theme', () => add($, typed), 'spark', 'Making')}
-            {press('look', 'From VS Code', () => lookForThemes($), 'editor', 'Looking')}
-            {press('close-add', 'Close', () => set($, { isAdding: false, found: null, error: '', errorAt: '' }), 'close')}
-          </Box>
-          {problem('add')}
-        </Box>
+        {form(
+          'new', 'New theme', '',
+          <Input key={`wish-${v.draftId}`} rows={3} autoFocus placeholder="Describe it, like “rain on slate roofs” or “this, but warmer”. Or paste a VS Code theme."
+            onInput={t => { typed = t }} onSubmit={async t => { typed = t; await add($, t) }} />,
+          [
+            press('make', 'Make theme', () => add($, typed), 'spark', 'Making', 'primary'),
+            press('look', 'From VS Code', () => lookForThemes($), 'editor', 'Looking'),
+          ],
+          press('close-add', 'Close', () => set($, { isAdding: false, found: null, error: '', errorAt: '' }), 'close', '', 'quiet'),
+          'add',
+        )}
         {v.found && (v.found.length === 0
           ? <Text dimColor>No themes found. Install one in VS Code, Cursor or Windsurf, then look again.</Text>
           : (
@@ -316,7 +355,7 @@ export const register: Register = on => {
         )}
         {!isDesktop && <Text dimColor size="footnote">Themes show in the Claude desktop app.</Text>}
       </Box>,
-      e.surface, Box,
+      e.surface, Box, REACH,
     )
   })
 }
