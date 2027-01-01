@@ -30,6 +30,7 @@ const PANEL = '#8d929c14'
 const RAISED = '#ffffff1a'
 const EDGE = '#8d929c66'
 const EDGE_LIT = '#8d929cb3'
+const CLEAR = '#8d929c00'
 
 const PATHS = {
   edit: '<path d="M10.500 3l2.500 2.500-7.500 7.500-3 .5.5-3zM9 4.500l2.500 2.500"/>',
@@ -105,16 +106,17 @@ export const register: Register = on => {
 
     const icon = (name: IconName, width = 18, height = 28, color = MID) =>
       Svg ? <Box flexShrink={0}><Svg source={iconSvg(name, width, height, color)} alt="" width={width} height={height} /></Box> : null
-    const press = (key: string, label: string, onPress: () => unknown, name: IconName, doing = '') => {
+    const press = (key: string, label: string, onPress: () => unknown, name: IconName, doing = '', look: 'primary' | 'plain' | 'quiet' = 'plain') => {
       const isDoing = doing !== '' && v.busy === doing
       const text = isDoing ? `${doing}…` : label
       const run = async () => { await onPress() }
-      if (!isDesktop || !Svg) return <Button key={key} label={text} onPress={run} />
+      if (!isDesktop || !Svg) return <Button key={key} label={text} onPress={run} {...(look === 'primary' ? { variant: 'primary' as const } : {})} />
       return (
         <Box flexShrink={0}>
           <Button key={key} plain label={label} onPress={run}>
             <Box key={`edge:${key}`} flexDirection="row" alignItems="center" gap={0.5} paddingLeft="xs" paddingRight="md" paddingY={0}
-              borderStyle="single" borderColor={EDGE} backgroundColor={RAISED} hover={{ borderColor: EDGE_LIT }}>
+              borderStyle="single" borderColor={look === 'primary' ? 'suggestion' : look === 'quiet' ? CLEAR : EDGE}
+              backgroundColor={look === 'quiet' ? CLEAR : RAISED} hover={{ borderColor: look === 'primary' ? 'suggestion' : EDGE_LIT }}>
               {icon(isDoing ? 'busy' : name, 18, 26)}
               <Text wrap="truncate-end" dimColor={v.busy !== '' && !isDoing}>{text}</Text>
             </Box>
@@ -131,6 +133,21 @@ export const register: Register = on => {
       <Box key={`error:${at}`} flexDirection="row" alignItems="flex-start" gap="xs">
         {icon('alert', 18, 20, RED)}
         <Box flexGrow={1} flexShrink={1} minWidth={0}><Text color="error">{v.error}</Text></Box>
+      </Box>
+    )
+
+    const form = (key: string, title: string, status: string, field: RenderChildren, actions: RenderChildren, out: RenderChildren, at: string) => (
+      <Box key={key} flexDirection="column" gap="xs">
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="xs">
+          <Text weight="semibold" wrap="truncate-end">{title}</Text>
+          {status !== '' && <Text dimColor size="footnote">{status}</Text>}
+        </Box>
+        {field}
+        <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap="xs">
+          <Box flexDirection="row" flexWrap="wrap" gap="xs">{actions}</Box>
+          {out}
+        </Box>
+        {problem(at)}
       </Box>
     )
 
@@ -199,29 +216,30 @@ export const register: Register = on => {
       id: l.id,
       draw: card(l, () => pick($, l.id), `use:${l.id}`, true),
       after: [
-        problem(l.id),
-        v.menu === l.id && (
+        !edit && problem(l.id),
+        v.menu === l.id && edit && form(
+          `edit:${l.id}`, `Edit ${l.name}`, edit.was ? 'Changed' : '',
+          <Input key={`tune-${l.id}-${v.draftId}`} rows={3} autoFocus placeholder={edit.was ? 'Anything else?' : 'What should change? Like “a warmer accent”.'}
+            onInput={t => { wished = t }} onSubmit={async t => { wished = t; await tune($, l.id, t) }} />,
+          [
+            edit.was && press(`done:${l.id}`, 'Keep', () => endEdit($), 'on', '', 'primary'),
+            press(`tune:${l.id}`, 'Change it', () => tune($, l.id, wished), 'spark', 'Changing', edit.was ? 'plain' : 'primary'),
+          ],
+          edit.was
+            ? press(`undo:${l.id}`, 'Undo', () => undoEdit($), 'undo', '', 'quiet')
+            : press(`cancel:${l.id}`, 'Cancel', () => endEdit($), 'close', '', 'quiet'),
+          l.id,
+        ),
+        v.menu === l.id && !edit && (
           <Box key={`menu:${l.id}`} flexDirection="column" gap={NONE} paddingX="xs" paddingY="xs" borderStyle="round" borderColor={LINE} backgroundColor={PANEL}>
-            {edit && (
-              <Box flexDirection="column" gap="xs" {...(isDesktop ? { paddingX: 0.5, paddingY: 'xs' as const } : {})}>
-                <Input key={`tune-${l.id}-${v.draftId}`} rows={2} autoFocus placeholder={edit.was ? 'Anything else?' : 'What should change? Like “a warmer accent”.'}
-                  onInput={t => { wished = t }} onSubmit={async t => { wished = t; await tune($, l.id, t) }} />
-                <Box flexDirection="row" flexWrap="wrap" gap="xs">
-                  {press(`tune:${l.id}`, 'Change it', () => tune($, l.id, wished), 'spark', 'Changing')}
-                  {edit.was && press(`done:${l.id}`, 'Keep', () => endEdit($), 'on')}
-                  {edit.was && press(`undo:${l.id}`, 'Undo', () => undoEdit($), 'undo')}
-                  {!edit.was && press(`cancel:${l.id}`, 'Cancel', () => endEdit($), 'close')}
-                </Box>
-              </Box>
-            )}
-            {!edit && isOwn && !v.isSure && menuRow(`edit:${l.id}`, 'edit', `Edit ${l.name}`, () => { wished = ''; return startEdit($, l.id) })}
-            {!edit && menuRow(`share:${l.id}`, 'copy', `Copy ${l.name} to share`, async () => {
+            {isOwn && !v.isSure && menuRow(`edit:${l.id}`, 'edit', `Edit ${l.name}`, () => { wished = ''; return startEdit($, l.id) })}
+            {menuRow(`share:${l.id}`, 'copy', `Copy ${l.name} to share`, async () => {
               const r = await $.ui.copy({ text: shared(l), surface: e.surface })
               if (r.isCopied) $.ui.toast('Copied. Paste it into Swatchbook’s add field to use it elsewhere.')
               await set($, { menu: '' })
             })}
-            {!edit && !isOwn && menuRow(`hide:${l.id}`, isHidden ? 'show' : 'hide', isHidden ? `Show ${l.name} again` : `Hide ${l.name}`, () => toggleHidden($, l.id))}
-            {!edit && isOwn && !v.isSure && menuRow(`ask:${l.id}`, 'trash', `Delete ${l.name}`, () => set($, { isSure: true }))}
+            {!isOwn && menuRow(`hide:${l.id}`, isHidden ? 'show' : 'hide', isHidden ? `Show ${l.name} again` : `Hide ${l.name}`, () => toggleHidden($, l.id))}
+            {isOwn && !v.isSure && menuRow(`ask:${l.id}`, 'trash', `Delete ${l.name}`, () => set($, { isSure: true }))}
             {isOwn && v.isSure && (
               <Box flexDirection="column" gap="xs" {...(isDesktop ? { paddingX: 0.5, paddingTop: 'xs' as const } : {})}>
                 <Text>Delete {l.name}? You can’t undo this.</Text>
@@ -277,16 +295,17 @@ export const register: Register = on => {
 
     const adding = v.isAdding && (
       <Box key="adding" flexDirection="column" gap="lg">
-        <Box flexDirection="column" gap="sm">
-          <Input key={`wish-${v.draftId}`} rows={3} autoFocus placeholder="Describe a theme, like “rain on slate roofs” or “this, but warmer”. Or paste a VS Code theme."
-            onInput={t => { typed = t }} onSubmit={async t => { typed = t; await add($, t) }} />
-          <Box flexDirection="row" flexWrap="wrap" gap="xs">
-            {press('make', 'Make theme', () => add($, typed), 'spark', 'Making')}
-            {press('look', 'From VS Code', () => lookForThemes($), 'editor', 'Looking')}
-            {press('close-add', 'Close', () => set($, { isAdding: false, found: null, error: '', errorAt: '' }), 'close')}
-          </Box>
-          {problem('add')}
-        </Box>
+        {form(
+          'new', 'New theme', '',
+          <Input key={`wish-${v.draftId}`} rows={3} autoFocus placeholder="Describe it, like “rain on slate roofs” or “this, but warmer”. Or paste a VS Code theme."
+            onInput={t => { typed = t }} onSubmit={async t => { typed = t; await add($, t) }} />,
+          [
+            press('make', 'Make theme', () => add($, typed), 'spark', 'Making', 'primary'),
+            press('look', 'From VS Code', () => lookForThemes($), 'editor', 'Looking'),
+          ],
+          press('close-add', 'Close', () => set($, { isAdding: false, found: null, error: '', errorAt: '' }), 'close', '', 'quiet'),
+          'add',
+        )}
         {v.found && (v.found.length === 0
           ? <Text dimColor>No themes found. Install one in VS Code, Cursor or Windsurf, then look again.</Text>
           : (
